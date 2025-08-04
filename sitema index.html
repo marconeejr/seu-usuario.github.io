@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Banco de Frases</title>
+  <style>
+    /* ... (mesmo CSS de antes) ... */
+    * {
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: row;
+      height: 100vh;
+    }
+
+    .main {
+      flex: 3;
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .sidebar {
+      flex: 1;
+      background-color: #f4f4f4;
+      padding: 20px;
+      border-left: 1px solid #ccc;
+      overflow-y: auto;
+    }
+
+    .search-bar,
+    .new-input {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+
+    .balloon {
+      display: inline-block;
+      background-color: #2196F3;
+      color: white;
+      padding: 10px 15px;
+      border-radius: 20px;
+      margin: 5px;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .balloon .actions {
+      margin-top: 10px;
+    }
+
+    .balloon button {
+      background: none;
+      border: none;
+      color: white;
+      margin-left: 5px;
+      cursor: pointer;
+    }
+
+    .task-item {
+      background-color: #ffffff;
+      border: 1px solid #ccc;
+      padding: 10px;
+      margin-bottom: 10px;
+      border-radius: 8px;
+      position: relative;
+    }
+
+    .task-item button {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: #d00;
+      font-size: 16px;
+    }
+
+    .popup {
+      background: white;
+      border: 1px solid #ccc;
+      padding: 15px;
+      border-radius: 8px;
+      margin-top: 10px;
+      width: 100%;
+      position: relative;
+    }
+
+    .popup textarea,
+    .popup input[type="datetime-local"] {
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      font-size: 14px;
+    }
+
+    .popup .close-btn {
+      position: absolute;
+      top: 5px;
+      right: 10px;
+      background: none;
+      border: none;
+      font-size: 18px;
+      cursor: pointer;
+      color: #666;
+    }
+
+    .notification {
+      color: #4CAF50;
+      font-weight: bold;
+      margin-left: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="main">
+    <input
+      type="text"
+      class="search-bar"
+      id="searchInput"
+      placeholder="Pesquisar palavras ou frases..."
+      oninput="renderBalloons()"
+    />
+    <input type="text" class="new-input" id="newPhrase" placeholder="Nova palavra ou frase..." />
+    <button onclick="addPhrase()">Adicionar</button>
+    <div id="balloonContainer"></div>
+  </div>
+
+  <div class="sidebar">
+    <h2>Tarefas</h2>
+    <div id="taskList"></div>
+  </div>
+
+  <!-- Som de notificação embutido -->
+  <audio id="alarmSound" src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg" preload="auto"></audio>
+
+  <script>
+    let frases = JSON.parse(localStorage.getItem("frases") || "[]");
+
+    function saveFrases() {
+      localStorage.setItem("frases", JSON.stringify(frases));
+    }
+
+    function addPhrase() {
+      const input = document.getElementById("newPhrase");
+      const text = input.value.trim();
+      if (text) {
+        frases.push({ texto: text, nota: "", alarme: "", notificar: false });
+        saveFrases();
+        input.value = "";
+        renderBalloons();
+      }
+    }
+
+    function deleteFrase(index) {
+      if (confirm("Deseja realmente excluir esta frase?")) {
+        frases.splice(index, 1);
+        saveFrases();
+        renderBalloons();
+      }
+    }
+
+    function renderBalloons() {
+      const container = document.getElementById("balloonContainer");
+      const search = document.getElementById("searchInput").value.toLowerCase();
+      container.innerHTML = "";
+
+      frases.forEach((frase, index) => {
+        if (frase.texto.toLowerCase().includes(search)) {
+          const balloon = document.createElement("div");
+          balloon.className = "balloon";
+          balloon.innerHTML = `
+            <span>${frase.texto}</span>
+            ${
+              frase.notificar
+                ? '<span class="notification" onclick="dismissNotification(' +
+                  index +
+                  ')">🟢</span>'
+                : ""
+            }
+            <div class="actions">
+              <button onclick="editFrase(${index})">✏️</button>
+              <button onclick="addToTask(${index})">➕</button>
+              <button onclick="openPopup(${index}, this)">📄</button>
+              <button onclick="deleteFrase(${index})">🗑️</button>
+            </div>
+          `;
+          container.appendChild(balloon);
+        }
+      });
+    }
+
+    function editFrase(index) {
+      const novoTexto = prompt("Editar frase:", frases[index].texto);
+      if (novoTexto !== null) {
+        frases[index].texto = novoTexto;
+        saveFrases();
+        renderBalloons();
+      }
+    }
+
+    function addToTask(index) {
+      const taskList = document.getElementById("taskList");
+      const task = document.createElement("div");
+      task.className = "task-item";
+      task.textContent = frases[index].texto;
+
+      const removeBtn = document.createElement("button");
+      removeBtn.textContent = "✖";
+      removeBtn.onclick = () => task.remove();
+
+      task.appendChild(removeBtn);
+      taskList.appendChild(task);
+    }
+
+    function openPopup(index, el) {
+      const existingPopup = document.querySelector(".popup");
+      if (existingPopup) existingPopup.remove();
+
+      const frase = frases[index];
+      const popup = document.createElement("div");
+      popup.className = "popup";
+      popup.innerHTML = `
+        <button class="close-btn" onclick="this.parentElement.remove()">×</button>
+        <label>Notas/Listas:</label>
+        <textarea rows="4" onchange="updateNota(${index}, this.value)">${frase.nota}</textarea>
+        <label>Definir Alarme:</label>
+        <input type="datetime-local" onchange="setAlarme(${index}, this.value)" value="${
+          frase.alarme || ""
+        }">
+      `;
+      el.closest(".balloon").appendChild(popup);
+    }
+
+    function updateNota(index, value) {
+      frases[index].nota = value;
+      saveFrases();
+    }
+
+    function setAlarme(index, value) {
+      frases[index].alarme = value;
+      frases[index].notificar = false;
+      saveFrases();
+    }
+
+    function dismissNotification(index) {
+      frases[index].notificar = false;
+      saveFrases();
+      renderBalloons();
+    }
+
+    function checkAlarmes() {
+      const agora = new Date().toISOString();
+      const alarmSound = document.getElementById("alarmSound");
+      frases.forEach((frase, i) => {
+        if (frase.alarme && !frase.notificar && frase.alarme <= agora) {
+          frase.notificar = true;
+          alarmSound.play().catch(() => {
+            /* em celulares, pode exigir interação antes de tocar som */
+          });
+        }
+      });
+      saveFrases();
+      renderBalloons();
+    }
+
+    setInterval(checkAlarmes, 60000);
+    renderBalloons();
+  </script>
+</body>
+</html>
